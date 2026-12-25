@@ -17,7 +17,14 @@
 
 ## 安装
 
-目前没有预编译的安装包，需要自己构建。要求 macOS 14 或更高版本，并已安装 Xcode 命令行工具（`xcode-select --install`）。
+要求 macOS 14 或更高版本，支持 Apple 芯片和 Intel。
+
+1. 从 [Releases](https://github.com/jiji262/ChatFold/releases/latest) 下载 `ChatFold.dmg`，打开后把 ChatFold 拖到「应用程序」。
+2. 首次打开会被 macOS 拦下，因为安装包没有经过 Apple 公证。打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。
+
+### 从源码构建
+
+需要先安装 Xcode 命令行工具（`xcode-select --install`）。
 
 ```bash
 git clone https://github.com/jiji262/ChatFold.git
