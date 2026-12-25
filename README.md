@@ -3,8 +3,14 @@
 把多个微信和 QQ 账号收进一个侧栏的 macOS 应用。点一下账号，对应的聊天窗口就会贴到侧栏旁边，切换时位置和大小保持不变。
 
 <p align="center">
-  <img src="docs/images/sidebar.png" width="656" alt="叠语侧栏的浅色、深色和收起后的窄栏。彩色头像表示已登录，灰色表示未登录。">
+  <img src="docs/images/docked.png" width="860" alt="叠语运行时，侧栏贴在聊天窗口左边，列出五个账号的登录状态和未读数。">
 </p>
+
+<p align="center">
+  <img src="docs/images/sidebar.png" width="640" alt="侧栏的浅色、深色和收起后的窄栏。彩色头像表示已登录，灰色表示未登录。">
+</p>
+
+<p align="center"><sub>截图使用演示账号，聊天内容以占位色块代替，不含个人信息。</sub></p>
 
 ## 功能
 
