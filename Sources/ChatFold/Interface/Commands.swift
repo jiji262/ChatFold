@@ -99,6 +99,7 @@ final class Commands: NSObject {
         case .close: panel.close()
         case .settings: settings().popup()
         case .launch: launcher.menu().popup()
+        case .add(let kind): launcher.perform(.add(kind))
         case .permission: requestPermission()
         case .showInFinder: NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
         case .edit(let id):
@@ -205,8 +206,8 @@ final class Commands: NSObject {
         menu.item("显示未读数", checked: desk.preferences.showsUnread) { [desk] in
             desk.toggleBadges()
         }.toolTip = "同时控制侧栏数字、叠语程序坞角标和菜单栏红点，仅统计能对应到账号的未读数"
-        if let next = desk.nextUnread {
-            menu.item("切换到未读窗口") { [desk, panel] in panel.show(); desk.select(next) }
+        if desk.nextUnread != nil {
+            menu.item("切换到未读窗口") { [desk, panel] in panel.show(); desk.openUnread() }
         }
         menu.section("全局快捷键", shortcutsMenu())
         let login = SMAppService.mainApp.status

@@ -32,15 +32,17 @@ enum RenderChecks {
         try take(desk, "welcome", size: PanelHost.welcomeSize)
         desk.setTrust(true)
         try take(desk, "empty", size: wide)
+        try await sidebarShortcuts()
         accountMenu(desk)
         try await fill(desk)
-        accountSuggestions(desk)
-        try deferredMatches()
-        try await recognizeCard(desk)
         try take(desk, "sidebar", size: wide)
         try take(desk, "night", size: wide)
         desk.toggleRail()
         try take(desk, "compact", size: CGSize(width: DockLayout.narrow, height: wide.height))
+        desk.toggleRail()
+        accountSuggestions(desk)
+        try deferredMatches()
+        try await recognizeCard(desk)
         dragReturns()
         try pinning()
         try menuUnread()
@@ -162,6 +164,15 @@ enum RenderChecks {
         defer { view.window?.close() }
         let draft = view.rootView.draft
         let labels = editorLabels(view)
+        check(view.window?.title.contains(row.title) == true, "编辑器标题显示要修改的账号，便于核对")
+        let longName = String(repeating: "明", count: Roster.nameLimit + 1)
+        draft.name = longName
+        settleWindows()
+        let warning = editorLabels(view).joined(separator: " ")
+        check(warning.contains("最多") && warning.contains(String(Roster.nameLimit)), "昵称超限时给出可操作的提示")
+        try snapshot(view, name: "profile-too-long")
+        draft.name = row.alias
+        settleWindows()
         check(labels.contains("导入资料截图…") && labels.contains("选择头像…") && labels.contains("昵称或备注"),
               "微信保留截图导入、手动选头像和昵称输入")
         let unavailable = ["识别微信资料", "识别 QQ 资料", "打开 QQ 并识别", "录屏", "自动识别"]

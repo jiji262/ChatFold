@@ -20,14 +20,14 @@ struct WelcomeView: View {
                 .frame(height: 148)
                 .accessibilityHidden(true)
                 .padding(.top, 4)
-            Text("把聊天窗口放在一起")
+            Text("一键切换微信和 QQ")
                 .font(.system(size: 22, weight: .bold))
-            Text("在辅助功能中打开「叠语」的开关，即可切换、移动和缩放微信与 QQ 窗口。")
+            Text("在「辅助功能」中允许叠语控制窗口。点选账号后，聊天窗口就会贴在侧栏旁。")
                 .font(.system(size: 13)).lineSpacing(4)
                 .multilineTextAlignment(.center).foregroundStyle(color.dim)
                 .frame(width: 274).fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 9)
-            Label("资料在本机识别，不读取聊天内容", systemImage: "lock.shield")
+            Label("资料仅在本机处理，不读取聊天内容", systemImage: "lock.shield")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(color.dim)
                 .padding(.top, 12)
             Spacer(minLength: 10)
@@ -49,6 +49,7 @@ struct WelcomeView: View {
             .buttonStyle(ActionStyle())
             HStack(spacing: 12) {
                 Button("在访达中显示叠语") { desk.action(.showInFinder) }
+                    .help("列表里找不到叠语时，可从访达将它拖入辅助功能列表")
                 Divider().frame(height: 12)
                 Button("暂不授权，仅切换应用") { desk.skipWelcome() }
             }

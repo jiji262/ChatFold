@@ -13,6 +13,18 @@ extension Desk {
     private static let reopenTimeout = Duration.milliseconds(1200)
     private static let reopenInterval = Duration.milliseconds(35)
 
+    var nextUnread: Instance? {
+        // 无法贴合的窗口仍可能有未读。下一次继续轮换，用户仍可点账号重试。
+        let failed = failedSelection?.instance
+        let cursor = requested ?? failed.flatMap { unread[$0] != nil ? $0 : nil } ?? selected
+        return BadgeMap.next(profiles.map(\.instance), counts: unread, after: cursor)
+    }
+
+    func openUnread() {
+        guard let target = nextUnread else { return inform("暂无未读消息") }
+        select(target)
+    }
+
     func cycle(_ step: Int) {
         let available = profiles.map(\.instance).filter {
             !trusted || attached.contains($0) || (choices[$0]?.isEmpty == true && sessions[$0] != .login) ||

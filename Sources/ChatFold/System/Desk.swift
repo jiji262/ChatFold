@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 enum DeskAction {
-    case close, settings, launch, permission, showInFinder
+    case close, settings, launch, add(ClientKind), permission, showInFinder
     case edit(UUID), options(UUID)
     case login(UUID), logout(UUID), delete(UUID)
 }
@@ -22,7 +22,6 @@ final class Desk: ObservableObject {
     @Published private(set) var selected: Instance?
     @Published private(set) var notice: String?
     @Published var accountActivity: String?
-    @Published var hovered: UUID?
     var busy = false
     var quitting = false
     var closing = false
@@ -109,6 +108,7 @@ final class Desk: ObservableObject {
         // 回到登录窗口后可能换成别的账号，之前读到的资料不再可信。
         for owner in found.keys where found[owner] == .login && previous[owner] != .login {
             observed[owner] = nil
+            if unread[owner] != nil { unread[owner] = nil }
             unverified.insert(owner)
         }
         if found != previous { sessions = found }
@@ -137,11 +137,11 @@ final class Desk: ObservableObject {
         return available.first { choice in !excluded.contains { CFEqual($0, choice.element) } }
     }
 
-    var nextUnread: Instance? { BadgeMap.next(profiles.map(\.instance), counts: unread) }
-
     func badges(_ labels: [DockLabel], status: [Instance: String] = [:]) {
         let enabled = preferences.showsUnread && trusted
-        let result = enabled ? BadgeMap.resolve(labels, live: running, status: status) : [:]
+        // 先用全部进程判定角标归属，再过滤登录窗口，避免把多开的合计转给另一账号。
+        let result = enabled ? BadgeMap.resolve(labels, live: running, status: status)
+            .filter { sessions[$0.key] != .login } : [:]
         if result != unread { unread = result }
     }
 

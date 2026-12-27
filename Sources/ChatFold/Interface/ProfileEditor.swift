@@ -4,25 +4,13 @@ import SwiftUI
 struct ProfileForm: View {
     @ObservedObject var draft: ProfileDraft
     @ViewState private var cropping = false
+    @Environment(\.colorScheme) private var scheme
+    private var color: Palette { Palette(scheme: scheme) }
     private var tooLong: Bool { draft.clean.count > Roster.nameLimit }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            HStack(spacing: 16) {
-                preview
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("昵称或备注").font(.headline)
-                        Spacer()
-                        Text("\(draft.clean.count) / \(Roster.nameLimit)").font(.caption.monospacedDigit())
-                            .foregroundStyle(tooLong ? Color.red : .secondary)
-                    }
-                    TextField("留空使用默认名称", text: $draft.name)
-                        .textFieldStyle(.roundedBorder).controlSize(.large)
-                    avatarButtons
-                }
-            }
-            .disabled(draft.working)
+            identity.disabled(draft.working)
             Divider()
             profileActions
             if draft.kind == .qq {
@@ -42,8 +30,30 @@ struct ProfileForm: View {
             }
         }
         .padding(22).frame(width: 422)
+        .background(color.base)
         .sheet(isPresented: $cropping) {
             if let card = draft.screenshot { AvatarCrop(card: card, save: draft.useCrop) }
+        }
+    }
+
+    private var identity: some View {
+        var preview = draft.profile
+        preview.alias = draft.clean
+        preview.avatar = draft.avatar
+        return HStack(spacing: 16) {
+            AccountAvatar(profile: preview, diameter: 68)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("昵称或备注").font(.headline).foregroundStyle(color.ink)
+                    Spacer()
+                    Text("\(draft.clean.count) / \(Roster.nameLimit)").font(.caption.monospacedDigit())
+                        .foregroundStyle(tooLong ? color.unread : color.dim)
+                }
+                TextField("留空使用默认名称", text: $draft.name)
+                    .accessibilityLabel("昵称或备注")
+                    .textFieldStyle(.roundedBorder).controlSize(.large)
+                avatarButtons
+            }
         }
     }
 
@@ -56,6 +66,7 @@ struct ProfileForm: View {
             }
         }
         .buttonStyle(.link)
+        .tint(color.accent)
         .font(.callout)
         .frame(height: 18)
     }
@@ -79,31 +90,32 @@ struct ProfileForm: View {
     private var hint: String {
         switch draft.kind {
         case .wechat:
-            return "可手动填写昵称或备注、选择头像，也可导入微信「账号与存储」页面或带微信号的名片截图。图片仅在本机处理。"
+            return "可导入微信「账号与存储」页面截图，或带微信号的个人名片截图。图片仅在本机处理。"
         case .qq:
-            return "昵称来自 QQ 顶栏。识别头像时只截取本人头像区域。截取需要录屏权限。也可导入带 QQ 号的本人资料卡截图。图片仅在本机处理。"
+            return "自动匹配适用于所有 QQ 账号。识别头像需要录屏权限，只截取顶栏的本人头像。也可导入带 QQ 号的资料卡截图，在本机处理。"
         }
     }
 
+    private var warning: String? {
+        guard tooLong else { return draft.warning }
+        return "昵称或备注最多 \(Roster.nameLimit) 个字，请删去 \(draft.clean.count - Roster.nameLimit) 个字。"
+    }
+
     private var guidance: some View {
-        Text(draft.working ? "正在本机识别，请稍候…" : draft.warning ?? draft.note ?? hint)
-            .font(.callout).lineSpacing(3)
-            .foregroundStyle(draft.warning == nil ? Color.secondary : .red)
-            .frame(maxWidth: .infinity, minHeight: 70, maxHeight: 70, alignment: .topLeading)
+        let message = draft.working ? "正在本机识别，请稍候…" : warning ?? draft.note ?? hint
+        return HStack(alignment: .top, spacing: 6) {
+            Image(systemName: warning == nil ? "info.circle" : "exclamationmark.triangle")
+                .accessibilityHidden(true)
+            Text(message).lineSpacing(3)
+        }
+        .font(.callout)
+        .foregroundStyle(warning == nil ? color.dim : color.unread)
+        .frame(maxWidth: .infinity, minHeight: 60, maxHeight: 60, alignment: .topLeading)
     }
 
     private func showPrivacy() {
         let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
         if let url = URL(string: address) { NSWorkspace.shared.open(url) }
-    }
-
-    @ViewBuilder private var preview: some View {
-        if let data = draft.avatar, let image = NSImage(data: data) {
-            Image(nsImage: image).resizable().scaledToFill().frame(width: 74, height: 74).clipShape(Circle())
-        } else {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: draft.profile.instance.app.url.path))
-                .resizable().frame(width: 74, height: 74)
-        }
     }
 }
 
@@ -152,7 +164,9 @@ final class ProfileEditor: NSObject, NSWindowDelegate {
                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
         windows[key] = panel
         panel.delegate = self
-        panel.title = "头像与昵称 · \(row.instance.app.kind.name) \(row.number) · PID \(row.instance.pid)"
+        let client = "\(row.instance.app.kind.name) \(row.number)"
+        let name = desk.display(row).title
+        panel.title = name == client ? "头像与昵称 · \(client)" : "头像与昵称 · \(client) · \(name)"
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.level = activeLevel

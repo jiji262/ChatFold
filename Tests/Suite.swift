@@ -56,6 +56,8 @@ final class Suite {
         multiLaunch()
         copyOwnership()
         await badgesWhileRunning()
+        await unreadNavigation()
+        badgesAfterLogout()
         travel()
         unknownState()
         processExit()

@@ -55,7 +55,12 @@ enum BadgeMap {
         return result
     }
 
-    static func next(_ order: [Instance], counts: [Instance: Unread]) -> Instance? {
-        order.filter { counts[$0] != nil }.max { (counts[$0]?.count ?? 0) < (counts[$1]?.count ?? 0) }
+    static func next(_ order: [Instance], counts: [Instance: Unread], after current: Instance? = nil) -> Instance? {
+        // 切到窗口并不代表消息已读。按未读数循环，同数保留侧栏顺序。
+        let ranked = order.filter { counts[$0] != nil }.sorted {
+            (counts[$0]?.count ?? 0) > (counts[$1]?.count ?? 0)
+        }
+        guard let current, let index = ranked.firstIndex(of: current) else { return ranked.first }
+        return ranked[(index + 1) % ranked.count]
     }
 }

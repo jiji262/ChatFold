@@ -119,6 +119,57 @@ extension Suite {
         expect(desk.nextUnread == nil, "撤销授权后不再保留角标")
     }
 
+    func unreadNavigation() async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let desk = Desk(storage: PreferencesFile(url: file), trusted: true)
+        let first = instance("WeChat", 81)
+        let second = instance("QQ", 82)
+        let third = instance("QQ", 83)
+        desk.syncInstances([first, second, third])
+        desk.badges([], status: [first: "3", second: "18", third: "3"])
+        expect(desk.nextUnread == second, "首次切换优先打开未读最多的账号")
+        _ = try? await desk.group.select(FixtureWindow(second, firstState), in: display)
+        desk.reflectGroup()
+        expect(desk.nextUnread == first, "当前账号还有未读时，继续切换到下一个，同数按侧栏顺序")
+        desk.switchingTo = first
+        expect(desk.nextUnread == third, "快速连按从正在切换的目标继续，不漏掉第三个未读账号")
+        desk.pendingSelection = (third, nil)
+        expect(desk.nextUnread == second, "切到末尾后再按回到首个未读账号")
+        desk.pendingSelection = nil
+        desk.switchingTo = nil
+        desk.failedSelection = (first, nil)
+        expect(desk.nextUnread == third, "未读窗口无法贴合时，下次点按跳过失败项")
+        desk.failedSelection = nil
+        desk.reorder(desk.rows[2].id, to: desk.rows[0].id)
+        expect(desk.nextUnread == third, "未读数相同的账号跟随用户调整后的顺序")
+        expect(Unread.total(desk.unread.values) == "24", "切换和排序不会替用户清除消息")
+        desk.badges([], status: [first: "3"])
+        desk.failedSelection = (first, nil)
+        expect(desk.nextUnread == first, "只剩一个未读账号时，失败后仍可重试")
+    }
+
+    func badgesAfterLogout() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let desk = Desk(storage: PreferencesFile(url: file), trusted: true)
+        let first = instance("QQ", 91)
+        let second = instance("QQ", 92)
+        desk.syncInstances([first, second])
+        desk.reflectSessions([first: .active, second: .active])
+        let status = [first: "88", second: "5"]
+        desk.badges([], status: status)
+        desk.reflectSessions([first: .login, second: .active])
+        expect(desk.nextUnread == second && desk.unread[first] == nil, "回到登录页立即清除原账号的未读提醒")
+        desk.badges([], status: status)
+        expect(Unread.total(desk.unread.values) == "5", "登录窗口不接受迟到的未读数，另一个进程正常显示")
+        desk.badges([DockLabel(url: first.app.url, label: "88")])
+        expect(desk.nextUnread == nil, "有一个进程退回登录页也不能把共享的程序坞角标转给另一个账号")
+        desk.reflectSessions([first: .active, second: .active])
+        desk.badges([], status: [first: "2"])
+        expect(desk.nextUnread == first, "重新登录后恢复未读提醒")
+    }
+
     func travel() {
         let items = [instance("QQ", 2), instance("WeChat", 7), instance("QQ", 9)]
         expect(Travel.next(in: items, after: items[2], step: 1) == items.first, "切换到最后一个后回到首个")

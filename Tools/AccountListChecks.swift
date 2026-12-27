@@ -3,6 +3,115 @@ import SwiftUI
 
 // 账号列表的状态、菜单和登录退出入口，全部用虚构账号渲染。
 extension RenderChecks {
+    static func sidebarShortcuts() async throws {
+        let file = root.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let desk = Desk(storage: PreferencesFile(url: file), trusted: true)
+        try emptyActions(desk)
+        try compactIdentities()
+        _ = fillAccounts(desk)
+        let wide = CGSize(width: DockLayout.wide, height: PanelHost.initialHeight)
+        let narrow = CGSize(width: DockLayout.narrow, height: wide.height)
+        let work = desk.profiles[0].instance
+        let personal = desk.profiles[1].instance
+        let layout = DockLayout(areas: [CGRect(x: 0, y: 0, width: 1440, height: 900)], compact: false)
+        let frame = CGRect(x: 300, y: 50, width: 850, height: 680)
+        _ = try await desk.group.select(FixtureWindow(work, WindowState(frame: frame)), in: layout)
+        desk.reflectGroup()
+        desk.badges([], status: [work: "99+", personal: "5"])
+        let label = "未读 99+，切换到青山"
+        let labels = try accountLabels(desk, "inbox", size: wide)
+        check(labels.contains(label), "展开侧栏可直接切换到另一个未读账号，并保留合计上限")
+        _ = try accountLabels(desk, "inbox-night", size: wide)
+        desk.toggleRail()
+        let compact = try accountLabels(desk, "inbox-compact", size: narrow)
+        check(compact.contains(label), "窄栏保留未读切换入口和目标账号")
+        desk.toggleBadges()
+        let off = try accountLabels(desk, "inbox-off", size: narrow)
+        check(!off.contains(where: { $0.contains("未读") }), "关闭未读显示后角标和切换入口均消失")
+        try progressNotice(desk, size: narrow)
+        try limitedSidebar(desk)
+    }
+
+    private static func progressNotice(_ desk: Desk, size: CGSize) throws {
+        let progress = "正在打开微信…"
+        desk.accountActivity = progress
+        try take(desk, "compact-progress", size: size) { host in
+            check(press(progress, in: host), "窄栏可以点按查看账号操作进度")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            desk.accountActivity = nil
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            check(!editorLabels(host).contains(progress), "操作结束后不保留展开过的旧进度")
+        }
+    }
+
+    private static func limitedSidebar(_ desk: Desk) throws {
+        desk.setTrust(false)
+        desk.skipWelcome()
+        let message = "请授权辅助功能以准确切换到这个账号"
+        desk.inform(message)
+        let narrow = CGSize(width: DockLayout.narrow, height: DockLayout.minimum.height)
+        let labels = try accountLabels(desk, "compact-limited", size: narrow)
+        check(labels.contains("授权后可贴合窗口"), "窄栏不依赖锁形图标传达授权入口")
+        check(labels.contains(message), "窄栏可直接读出完整提示，不依赖鼠标悬停")
+        desk.toggleRail()
+        let wide = CGSize(width: DockLayout.wide, height: DockLayout.minimum.height)
+        let expanded = try accountLabels(desk, "limited", size: wide)
+        check(expanded.contains("工作，运行中 · 仅切换应用"), "只知道客户端在运行时说明可用操作，不宣称已登录")
+    }
+
+    private static func compactIdentities() throws {
+        let file = root.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let desk = Desk(storage: PreferencesFile(url: file), trusted: true)
+        let app = ClientApp(kind: .wechat, url: URL(fileURLWithPath: "/Applications/WeChat.app"))
+        let owner = Instance(app: app, pid: 2280, born: 10)
+        desk.syncInstances([owner])
+        desk.reflectSessions([owner: .active])
+        desk.toggleRail()
+        let size = CGSize(width: DockLayout.narrow, height: PanelHost.initialHeight)
+        func portrait(_ alias: String, avatar: Data? = nil) throws -> Data {
+            desk.edit(desk.rows[0].id, alias: alias, avatar: avatar)
+            try take(desk, "portrait", size: size)
+            return try Data(contentsOf: root.appendingPathComponent("portrait.png"))
+        }
+        let work = try portrait("工作")
+        let home = try portrait("家人")
+        check(work != home, "窄栏没有照片时，改备注能直观看到标识变化")
+        let icon = try Data(contentsOf: URL(fileURLWithPath: ".build/ChatFold.icns"))
+        let photo = try portrait("工作", avatar: icon)
+        let renamed = try portrait("家人", avatar: icon)
+        check(photo != work && photo == renamed, "有头像时显示原图，改备注不会遮住或替换头像")
+    }
+
+    private static func emptyActions(_ desk: Desk) throws {
+        let wide = CGSize(width: DockLayout.wide, height: PanelHost.initialHeight)
+        var labels: [String] = []
+        var taps: [ClientKind] = []
+        desk.action = { if case .add(let kind) = $0 { taps.append(kind) } }
+        try take(desk, "empty-night", size: wide) { view in
+            labels = editorLabels(view)
+            for title in ["添加微信账号", "添加 QQ 账号"] { _ = press(title, in: view) }
+        }
+        check(taps == [.wechat, .qq], "两个客户端按钮分别发起对应的添加操作")
+        check(labels.contains("添加微信账号") && labels.contains("添加 QQ 账号"), "首次使用可以直接选择客户端")
+        check(labels.contains("设置") && labels.contains("更多添加方式"), "空列表保留设置和其他客户端入口")
+        desk.setTrust(false)
+        desk.skipWelcome()
+        let short = CGSize(width: DockLayout.wide, height: DockLayout.minimum.height)
+        let limited = try accountLabels(desk, "empty-limited", size: short)
+        check(limited.contains("授权后可贴合窗口") && limited.contains("添加 QQ 账号"), "仅切换应用时也能添加账号和再次授权")
+        desk.setTrust(true)
+        desk.action = { _ in }
+    }
+
+    private static func press(_ title: String, in root: AnyObject) -> Bool {
+        if root.accessibilityLabel?() == title || root.accessibilityTitle?() == title {
+            if root.accessibilityPerformPress?() == true { return true }
+        }
+        return (root.accessibilityChildren?() ?? []).contains { press(title, in: $0 as AnyObject) }
+    }
+
     static func accountList() async throws {
         let file = root.appendingPathComponent("\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
