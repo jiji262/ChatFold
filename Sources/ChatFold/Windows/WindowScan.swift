@@ -22,6 +22,29 @@ struct WindowChoice: Sendable {
 }
 
 enum WindowScan {
+    static func chatElsewhere(_ owners: [Instance]) -> (Instance, WindowChoice)? {
+        var remote: (Instance, WindowChoice)?
+        for owner in owners {
+            if owners.count > 1, choices(for: owner, identifyMain: true).contains(where: \.chatMain) { return nil }
+            if remote == nil, let window = chatOnAnotherSpace(for: owner) { remote = (owner, window) }
+        }
+        return remote
+    }
+
+    // 切换桌面后 AXWindows 可能为空，但 AXMainWindow 仍指向已打开的主窗口。
+    // 只在用户主动唤起时查找，不让后台扫描移动其他桌面的窗口。
+    static func chatOnAnotherSpace(for owner: Instance) -> WindowChoice? {
+        guard AXIsProcessTrusted(), owner.liveApplication?.isHidden == false else { return nil }
+        let app = AXUIElementCreateApplication(owner.pid)
+        AXUIElementSetMessagingTimeout(app, AXUIElement.responseLimit)
+        guard let windows = app.read(kAXWindowsAttribute) as? [AXUIElement], windows.isEmpty,
+              let raw = app.read(kAXMainWindowAttribute), CFGetTypeID(raw) == AXUIElementGetTypeID(),
+              var main = choice(raw as! AXUIElement), main.main, main.canDock, !main.minimized,
+              matchesMainTitle(main.element, kind: owner.app.kind) else { return nil }
+        main.chatMain = true
+        return main
+    }
+
     static func choices(for owner: Instance, identifyMain: Bool = false) -> [WindowChoice] {
         guard AXIsProcessTrusted(), owner.liveApplication != nil else { return [] }
         let app = AXUIElementCreateApplication(owner.pid)

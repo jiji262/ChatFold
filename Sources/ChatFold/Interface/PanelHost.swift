@@ -10,6 +10,9 @@ final class PanelHost {
     private let panel: RailPanel
     private var wasWelcome: Bool?
     private var lastDrag = ContinuousClock.now
+    private var revealTask: Task<Void, Never>?
+    private static let spaceSwitchTimeout = Duration.milliseconds(1200)
+    var findRemoteChat: @Sendable ([Instance]) -> (Instance, WindowChoice)? = { WindowScan.chatElsewhere($0) }
     private var visible: Bool { panel.isVisible }
 
     init(desk: Desk, monitor: WorkspaceMonitor) {
@@ -33,6 +36,7 @@ final class PanelHost {
         desk.layoutChanged = { [weak self] rect in self?.layout(rect) }
         desk.automatic.railOrigin = { [weak panel] in panel?.frame.flipped(at: DockLayout.screenTop).origin }
         monitor.bringRailForward = { [weak panel] in panel?.orderFrontRegardless() }
+        monitor.railOnActiveSpace = { [weak panel] in panel?.isVisible == true && panel?.isOnActiveSpace == true }
         layout(nil)
     }
 
@@ -51,13 +55,45 @@ final class PanelHost {
     }
 
     func show() {
+        revealTask?.cancel()
         monitor.panelVisible = true
         monitor.align(constrain: false)
         panel.orderFrontRegardless()
         desk.resumeAfterClose()
     }
 
+    // 直接点叠语时优先回到聊天所在的桌面。快捷键切换账号有明确目标，不走此路径。
+    func reveal() {
+        revealTask?.cancel()
+        let selected = desk.selected
+        guard canReturnToChat else { return show() }
+        let owners = selected.map { [$0] } ?? desk.profiles.map(\.instance).filter(desk.live.contains)
+        guard !owners.isEmpty else { return show() }
+        let front = NSWorkspace.shared.frontmostApplication
+        revealTask = Task { [weak self, findRemoteChat] in
+            let result = await Task.detached(priority: .userInitiated) { findRemoteChat(owners) }.value
+            guard let self, !Task.isCancelled else { return }
+            guard let (owner, choice) = result, canReturnToChat, desk.selected == selected,
+                  NSWorkspace.shared.frontmostApplication == front || NSApp.isActive,
+                  desk.live.contains(owner),
+                  let target = desk.automatic.eligibleWindow(owner, choice: choice, in: desk), target.raise()
+            else { return show() }
+            // 在系统切换桌面前 orderFront 会把侧栏单独拉到原桌面。
+            monitor.panelVisible = true
+            monitor.refresh()
+            try? await Task.sleep(for: Self.spaceSwitchTimeout)
+            guard !Task.isCancelled, monitor.panelVisible, !desk.quitting, !desk.closing else { return }
+            if !visible { show() }
+        }
+    }
+
+    private var canReturnToChat: Bool {
+        desk.trusted && desk.preferences.automaticallyDocks && !desk.preferences.sidebarPinned
+            && !desk.busy && !desk.quitting && !desk.closing && desk.lastClosed == nil
+    }
+
     func close() {
+        revealTask?.cancel()
         guard visible else { return }
         monitor.panelClosed()
         panel.orderOut(nil)
@@ -65,12 +101,14 @@ final class PanelHost {
     }
 
     func hide() {
+        revealTask?.cancel()
         monitor.panelVisible = false
         panel.orderOut(nil)
     }
 
     func toggle() {
-        if visible && panel.isOnActiveSpace && panel.occlusionState.contains(.visible) { hide() }
+        guard visible && panel.isOnActiveSpace else { return reveal() }
+        if panel.occlusionState.contains(.visible) { hide() }
         else { show() }
     }
 

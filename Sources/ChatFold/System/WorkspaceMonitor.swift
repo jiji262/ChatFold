@@ -23,6 +23,7 @@ final class WorkspaceMonitor: NSObject {
     }
     var railDragging = false
     var bringRailForward: () -> Void = {}
+    var railOnActiveSpace: () -> Bool = { true }
 
     var isTracking: Bool { tracking?.isValid == true }
     var canAutoDock: Bool {
@@ -131,6 +132,14 @@ final class WorkspaceMonitor: NSObject {
     private func dockIfNeeded() {
         guard canAutoDock, !desk.busy, desk.accountActivity == nil, !wasDragging else { return }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // 切换桌面可能不触发新的应用激活事件，坐标相同也不能说明侧栏在这里。
+        if panelVisible, !railOnActiveSpace(), let owner = desk.selected, owner.pid == front,
+           let bound = desk.group.bound(owner) as? ManagedWindow,
+           desk.choices[owner]?.contains(where: {
+               $0.canDock && !$0.minimized && CFEqual($0.element, bound.element)
+           }) == true {
+            bringRailForward()
+        }
         guard let next = desk.automatic.next(in: desk, front: front),
               panelVisible || next.intent == .foreground else { return }
         desk.automatic.attach(next, in: desk, monitor: self)

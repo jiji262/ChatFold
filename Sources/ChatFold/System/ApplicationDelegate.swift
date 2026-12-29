@@ -11,11 +11,14 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         installTextMenu()
         monitor.start()
         commands.start()
-        rail.show()
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let reason = event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue
+        if reason == keyAELaunchedAsLogInItem || reason == keyAELaunchedAsServiceItem { rail.show() }
+        else { rail.reveal() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        rail.show()
+        rail.reveal()
         monitor.refresh()
         return false
     }

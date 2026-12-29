@@ -111,6 +111,10 @@ extension Desk {
     }
 
     private func reopen(_ owner: Instance, resuming: Bool) async -> WindowChoice? {
+        // 已在另一桌面打开时不能再次点击菜单栏图标，否则可能会关掉主窗口。
+        if !resuming, let existing = await Task.detached(priority: .userInitiated, operation: {
+            WindowScan.chatOnAnotherSpace(for: owner)
+        }).value { return existing }
         let outcome = await Task.detached(priority: .userInitiated) {
             await WindowReopener.request(owner) { self.canContinue && !self.closing }
         }.value

@@ -53,6 +53,43 @@ extension WindowChecks {
         try activationOnly(window)
         try await manualOverride(window, desk, monitor)
         try await reopenReleased(wechat, desk, host)
+        host.hide()
+        monitor.stop()
+        try await revealFromAnotherSpace(qq)
+    }
+
+    private static func revealFromAnotherSpace(_ owner: Instance) async throws {
+        guard let main = WindowScan.choices(for: owner, identifyMain: true).first, main.chatMain,
+              WindowScan.chatOnAnotherSpace(for: owner) == nil else { throw CheckError.failed("本桌面主窗口识别") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let desk = Desk(storage: PreferencesFile(url: file))
+        let monitor = WorkspaceMonitor(desk) { [owner] }
+        let previous = NSApp.windows
+        let host = PanelHost(desk: desk, monitor: monitor)
+        defer { host.hide(); monitor.stop() }
+        guard let panel = NSApp.windows.compactMap({ $0 as? RailPanel }).first(where: { !previous.contains($0) })
+        else { throw CheckError.failed("找不到跨桌面测试侧栏") }
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0
+        // 只替换桌面探测，唤起、对齐和窗口激活均走真实进程。
+        host.findRemoteChat = { candidates in candidates.contains(owner) ? (owner, main) : nil }
+        monitor.start()
+        guard desk.selected == nil, owner.liveApplication?.isActive == false else {
+            throw CheckError.failed("需要未选中且位于后台的目标")
+        }
+        host.toggle()
+        try await eventually("未选中账号时从菜单栏唤起，回到已打开的聊天主窗口") {
+            !desk.busy && desk.selected == owner && owner.liveApplication?.isActive == true
+                && panel.isVisible && panel.isOnActiveSpace && aligned(panel, ManagedWindow(owner, main))
+        }
+        host.hide()
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(1300))
+        try until("用户主动隐藏后，换桌面和延迟回调都不会重开侧栏") {
+            !panel.isVisible && !monitor.panelVisible
+        }
+        guard await desk.restoreAll() == 0 else { throw CheckError.failed("跨桌面切换后还原") }
     }
 
     private static func reopenReleased(_ owner: Instance, _ desk: Desk, _ host: PanelHost) async throws {
@@ -131,10 +168,25 @@ extension WindowChecks {
         try await eventually("从系统切回 QQ 后，无需点击侧栏即可选中") {
             !desk.busy && desk.selected == qq.owner && qq.owner.liveApplication?.isActive == true
         }
+        try await returnToChatDesktop(desk, qq)
         desk.detach(qq.owner)
         try await eventually("解除贴合会还原窗口") { !desk.busy && !desk.attached.contains(qq.owner) }
         desk.refresh()
         try await Task.sleep(for: .milliseconds(600))
         try until("解除后扫描不会重新吸附") { !desk.busy && !desk.attached.contains(qq.owner) }
+    }
+
+    private static func returnToChatDesktop(_ desk: Desk, _ client: ManagedWindow) async throws {
+        guard let panel = NSApp.windows.compactMap({ $0 as? RailPanel }).first(where: \.isVisible)
+        else { throw CheckError.failed("找不到已贴合的侧栏") }
+        // 模拟切换桌面后，账号与几何位置均未变，侧栏却不在当前桌面窗口列表里。
+        panel.orderOut(nil)
+        guard !panel.isVisible else { throw CheckError.failed("侧栏仍在当前桌面") }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        try await eventually("切换桌面后已选账号仍在前台，侧栏回到同一桌面") {
+            !desk.busy && desk.selected == client.owner && client.owner.liveApplication?.isActive == true
+                && panel.isOnActiveSpace && panel.isVisible && aligned(panel, client)
+                && panel.level == .normal && !panel.collectionBehavior.contains(.canJoinAllSpaces)
+        }
     }
 }

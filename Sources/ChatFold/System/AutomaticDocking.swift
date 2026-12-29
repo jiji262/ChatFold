@@ -45,8 +45,13 @@ final class AutomaticDocking {
         guard desk.sessions[owner] == .active, owner.liveApplication?.isHidden == false,
               let windows = desk.choices[owner] else { return nil }
         let matches = windows.filter { $0.chatMain && $0.canDock && !$0.minimized }
-        guard matches.count == 1, let choice = desk.preferredWindow(owner, in: matches),
+        guard matches.count == 1, let choice = matches.first,
               windows.count == 1 || choice.main else { return nil }
+        return eligibleWindow(owner, choice: choice, in: desk)
+    }
+
+    func eligibleWindow(_ owner: Instance, choice: WindowChoice, in desk: Desk) -> ManagedWindow? {
+        guard desk.preferredWindow(owner, in: [choice]) != nil else { return nil }
         if let blocked = exempted[owner], CFEqual(blocked, choice.element) { return nil }
         if let previous = failed[owner], CFEqual(previous, choice.element) { return nil }
         if let bound = desk.group.bound(owner) as? ManagedWindow {
