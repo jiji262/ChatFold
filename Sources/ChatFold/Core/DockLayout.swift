@@ -14,12 +14,22 @@ struct DockLayout {
     static let minimum = CGSize(width: 420, height: 320)
     let areas: [CGRect]
     let compact: Bool
+    var railOrigin: CGPoint?
 
     var width: CGFloat { compact ? Self.narrow : Self.wide }
     var offset: CGFloat { width + Self.gap }
 
-    func pair(for requested: CGRect) -> Pair? {
-        guard requested.usable, let screen = bestArea(for: requested) else { return nil }
+    func placement(for frame: CGRect, slot: CGRect?) -> Pair? {
+        let requested = slot ?? frame
+        guard let railOrigin else { return pair(for: requested) }
+        // 面板靠近屏幕右边时，按面板所在屏幕约束整组，避免聊天窗口跨到副屏。
+        let anchor = CGRect(origin: railOrigin, size: CGSize(width: width, height: 1))
+        let client = CGRect(origin: railOrigin, size: requested.size).offsetBy(dx: offset, dy: 0)
+        return pair(for: client, anchor: anchor)
+    }
+
+    func pair(for requested: CGRect, anchor: CGRect? = nil) -> Pair? {
+        guard requested.usable, let screen = bestArea(for: anchor ?? requested) else { return nil }
         let available = screen.divided(atDistance: offset, from: .minXEdge).remainder
         guard available.usable, available.width >= Self.minimum.width,
               available.height >= Self.minimum.height else { return nil }

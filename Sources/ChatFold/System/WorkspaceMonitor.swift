@@ -11,16 +11,38 @@ final class WorkspaceMonitor: NSObject {
     private var scanningAgain = false
     private var wasDragging = false
     private var motion: DispatchWorkItem?
+    private var openings: [Instance: WindowWatcher] = [:]
+    private var waitingForClient = false
     var panelVisible = false {
         didSet {
+            waitingForClient = false
             if !panelVisible { desk.accounts.stop() }
             updateTracking()
+            if panelVisible && !oldValue && heartbeat != nil { refresh() }
         }
     }
     var railDragging = false
     var bringRailForward: () -> Void = {}
 
     var isTracking: Bool { tracking?.isValid == true }
+    var canAutoDock: Bool {
+        heartbeat != nil && (panelVisible || waitingForClient) && !railDragging && desk.trusted && !desk.quitting
+            && !desk.closing && desk.preferences.automaticallyDocks
+    }
+
+    func panelClosed() {
+        panelVisible = false
+        waitingForClient = desk.preferences.automaticallyDocks
+    }
+
+    func showForClient() {
+        // 用户从客户端重开整组时，不再唤起上次关掉的另一个账号。
+        if waitingForClient {
+            desk.lastClosed = nil
+            panelVisible = true
+        }
+        bringRailForward()
+    }
 
     init(_ desk: Desk, running: @escaping @MainActor () -> [Instance] = { ClientCatalog.running() }) {
         self.desk = desk
@@ -57,6 +79,7 @@ final class WorkspaceMonitor: NSObject {
         badgeScan = nil
         desk.accounts.stop()
         motion?.cancel()
+        openings.removeAll()
         desk.watcher.watch(nil)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
@@ -68,13 +91,17 @@ final class WorkspaceMonitor: NSObject {
         guard !desk.busy else { return }
         let instances = running()
         desk.syncInstances(instances)
+        watchOpenings(instances)
         refreshBadges(instances)
         guard desk.trusted else { return }
         if scan != nil { scanningAgain = true; return }
         let last = desk.sessions
+        let identifyMain = canAutoDock
         scan = Task { [weak self] in
             let (found, sessions) = await Task.detached(priority: .utility) {
-                let windows = Dictionary(uniqueKeysWithValues: instances.map { ($0, WindowScan.choices(for: $0)) })
+                let windows = Dictionary(uniqueKeysWithValues: instances.map {
+                    ($0, WindowScan.choices(for: $0, identifyMain: identifyMain))
+                })
                 return (windows, ClientSession.states(windows, last: last))
             }.value
             guard let self, !Task.isCancelled else { return }
@@ -85,8 +112,28 @@ final class WorkspaceMonitor: NSObject {
                 self.updateTracking()
             }
             self.align(constrain: false)
+            self.dockIfNeeded()
             if self.scanningAgain { self.scanningAgain = false; self.refresh() }
         }
+    }
+
+    private func watchOpenings(_ instances: [Instance]) {
+        guard canAutoDock else { openings.removeAll(); return }
+        openings = openings.filter { desk.live.contains($0.key) }
+        for owner in instances where openings[owner] == nil {
+            let watcher = WindowWatcher()
+            watcher.changed = { [weak self] in self?.refresh() }
+            watcher.watchOpenings(owner)
+            openings[owner] = watcher
+        }
+    }
+
+    private func dockIfNeeded() {
+        guard canAutoDock, !desk.busy, desk.accountActivity == nil, !wasDragging else { return }
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard let next = desk.automatic.next(in: desk, front: front),
+              panelVisible || next.intent == .foreground else { return }
+        desk.automatic.attach(next, in: desk, monitor: self)
     }
 
     // 读取状态项可能遇到无响应的客户端，不能拖慢窗口探测和切换。
@@ -123,11 +170,15 @@ final class WorkspaceMonitor: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(100), execute: action)
     }
 
-    // 只在用户切回已贴合的客户端时提升一次，后台扫描不能改变窗口前后顺序。
+    // 切回已选账号时立即显示侧栏。外部打开其他账号时重新核对主窗口，再静默切换。
     @objc private func activated(_ event: Notification) {
         updateTracking()
+        guard let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        if canAutoDock, desk.live.contains(where: { $0.pid == app.processIdentifier }) {
+            desk.automatic.retry(app.processIdentifier)
+            refresh()
+        }
         guard isTracking, !desk.preferences.sidebarPinned, !desk.busy, !desk.quitting,
-              let app = event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               desk.selected?.liveApplication == app,
               let pair = desk.group.follow(in: desk.layout, constrain: false) else { return }
         desk.layoutChanged(pair.rail)

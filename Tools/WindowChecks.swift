@@ -13,6 +13,7 @@ enum WindowChecks {
             guard AXIsProcessTrusted() else { throw CheckError.failed("当前测试进程无辅助功能权限") }
             // 与 Dock 中的正式应用一致。辅助型进程不会复现后台激活被拒的问题。
             guard NSApp.setActivationPolicy(.regular) else { throw CheckError.failed("切换到普通应用模式") }
+            try await automaticDocking()
             try await nativeLogin()
             try await accountLogout()
             try await manualWeChatProfile()
@@ -28,7 +29,6 @@ enum WindowChecks {
             return 1
         }
     }
-
     static func nativeLogin() async throws {
         let modes: [(String, NativeLogin.Outcome)] = [
             ("login", .windowOnly), ("login-none", .absent),

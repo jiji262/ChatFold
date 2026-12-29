@@ -21,6 +21,10 @@ extension Suite {
             try store.write(config)
             let loaded = try PreferencesFile(url: path).read()
             expect(loaded == config, "独立配置目录首次保存并跨启动恢复")
+            expect(loaded.automaticallyDocks, "旧设置缺少自动吸附选项时默认开启")
+            config.autoDock = false
+            try store.write(config)
+            expect(try store.read().automaticallyDocks == false, "关闭自动吸附后重启仍关闭")
             let permissions = try FileManager.default.attributesOfItem(atPath: path.path)[.posixPermissions] as? NSNumber
             expect(permissions?.intValue == 0o600, "个人资料设置文件仅当前用户可读写")
             let invalid = Data("not json".utf8)

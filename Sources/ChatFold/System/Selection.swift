@@ -57,7 +57,7 @@ extension Desk {
 
     private func queueSelection(_ owner: Instance, specific: WindowChoice?) {
         // 允许重开后立刻改选。解除贴合和退出还原时不能接管新窗口。
-        if closing { pendingSelection = (owner, specific); return }
+        if closing || automatic.inProgress { pendingSelection = (owner, specific); return }
         guard let switchingTo else { return }
         pendingSelection = switchingTo == owner && specific == nil ? nil : (owner, specific)
     }
@@ -81,6 +81,7 @@ extension Desk {
         watcher.watch(target as? ManagedWindow)
         do {
             let pair = try await group.select(target, in: layout)
+            automatic.selected(instance)
             layoutChanged(pair.rail)
         } catch {
             guard canContinue, !closing else { return }
@@ -139,7 +140,7 @@ extension Desk {
         return nil
     }
 
-    private func finishChange() {
+    func finishChange() {
         if closing {
             switchingTo = nil
             return beginClosing()
@@ -195,7 +196,9 @@ extension Desk {
         guard !busy else { return }
         busy = true
         Task {
+            let window = group.bound(id) as? ManagedWindow
             let restored = await group.release(id, in: layout)
+            if restored, let window { automatic.exempt(window) }
             finishChange()
             inform(restored ? "已解除贴合并还原窗口" : "还原失败，请退出全屏并重试")
         }
@@ -206,9 +209,18 @@ extension Desk {
         guard !busy else { return group.members.count }
         busy = true
         watcher.watch(nil)
+        let windows = group.members.compactMap { group.bound($0) as? ManagedWindow }
         let failures = await group.restoreAll(in: layout)
+        for window in windows where !group.members.contains(window.owner) { automatic.exempt(window) }
         finishChange()
         return failures
+    }
+
+    func activateOnly(_ id: Instance) {
+        if let choice = choices[id]?.first(where: \.chatMain) {
+            automatic.exempt(ManagedWindow(id, choice))
+        }
+        activate(id)
     }
 
     func activate(_ id: Instance) {

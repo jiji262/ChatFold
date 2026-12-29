@@ -8,6 +8,7 @@ struct WindowChoice: Sendable {
     let minimized: Bool
     let fullscreen: Bool
     let resizable: Bool
+    var chatMain = false
 
     var canDock: Bool {
         resizable && !fullscreen &&
@@ -21,19 +22,33 @@ struct WindowChoice: Sendable {
 }
 
 enum WindowScan {
-    static func choices(for owner: Instance) -> [WindowChoice] {
+    static func choices(for owner: Instance, identifyMain: Bool = false) -> [WindowChoice] {
         guard AXIsProcessTrusted(), owner.liveApplication != nil else { return [] }
         let app = AXUIElementCreateApplication(owner.pid)
         AXUIElementSetMessagingTimeout(app, AXUIElement.responseLimit)
         guard let windows = app.read(kAXWindowsAttribute) as? [AXUIElement] else { return [] }
-        return windows.compactMap(choice).sorted { left, right in
+        var choices = windows.compactMap(choice)
+        if identifyMain {
+            for index in choices.indices where choices[index].canDock && !choices[index].minimized {
+                choices[index].chatMain = matchesMainTitle(choices[index].element, kind: owner.app.kind)
+            }
+        }
+        return choices.sorted { left, right in
             if left.canDock != right.canDock { return left.canDock }
             if left.main != right.main { return left.main }
             return left.frame.width * left.frame.height > right.frame.width * right.frame.height
         }
     }
 
-    // 不读取标题、昵称或聊天文本，只探测窗口级属性。
+    // 独立会话也可能成为 AXMain。只对照客户端固定标题，不保存标题或遍历聊天内容。
+    private static func matchesMainTitle(_ window: AXUIElement, kind: ClientKind) -> Bool {
+        guard let title = window.read(kAXTitleAttribute) as? String else { return false }
+        switch kind {
+        case .wechat: return ["微信", "WeChat", "Weixin"].contains(title)
+        case .qq: return title == "QQ"
+        }
+    }
+
     private static func choice(_ window: AXUIElement) -> WindowChoice? {
         AXUIElementSetMessagingTimeout(window, AXUIElement.responseLimit)
         guard window.read(kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
@@ -50,6 +65,7 @@ enum WindowScan {
 extension WindowChoice: Equatable {
     static func == (lhs: WindowChoice, rhs: WindowChoice) -> Bool {
         CFEqual(lhs.element, rhs.element) && lhs.frame == rhs.frame && lhs.main == rhs.main &&
-        lhs.minimized == rhs.minimized && lhs.fullscreen == rhs.fullscreen && lhs.resizable == rhs.resizable
+        lhs.minimized == rhs.minimized && lhs.fullscreen == rhs.fullscreen &&
+        lhs.resizable == rhs.resizable && lhs.chatMain == rhs.chatMain
     }
 }

@@ -13,9 +13,11 @@ struct Preferences: Codable, Equatable {
     var minimizePrevious = false
     var hotkeys = true
     var pinSidebar: Bool?
+    var autoDock: Bool?
     var showDockBadges: Bool?
     var matchQQProfiles: Bool?
     var sidebarPinned: Bool { pinSidebar ?? false }
+    var automaticallyDocks: Bool { autoDock ?? true }
     var showsUnread: Bool { showDockBadges ?? true }
     var appearance = Appearance.system
     var position: CGPoint?

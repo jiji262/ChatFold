@@ -5,6 +5,34 @@ import CoreGraphics
 #endif
 
 extension Suite {
+    func automaticPlacement() async {
+        let a = FixtureWindow(instance("WeChat", 15), firstState)
+        let b = FixtureWindow(instance("QQ", 16), WindowState(frame: secondState.frame))
+        let group = WindowGroup()
+        group.minimizePrevious = true
+        var layout = display
+        layout.railOrigin = CGPoint(x: 100, y: 80)
+        let foreground = try? await group.select(a, in: layout, intent: .foreground)
+        expect(foreground?.client == CGRect(x: 344, y: 80, width: 900, height: 600), "首次从面板右侧吸附")
+        _ = try? await group.select(b, in: layout, intent: .background)
+        expect(group.members.count == 2 && group.active == a.owner && b.state == a.state,
+               "后台窗口共用显示区，不改变选中项")
+        expect(a.raisedFrames.isEmpty && b.raisedFrames.isEmpty, "自动吸附不发送激活命令")
+        _ = try? await group.select(b, in: layout, intent: .foreground)
+        expect(group.active == b.owner && a.state?.minimized == true, "外部激活切换账号并遵循最小化偏好")
+        expect(await group.restoreAll(in: layout) == 0 && a.state == firstState, "静默接管时也保留原始坐标")
+        b.state = secondState
+        _ = try? await group.select(b, in: layout, intent: .background)
+        expect(group.members.isEmpty && b.state == secondState, "不自动展开最小化窗口")
+        let attaching = Task { try? await group.select(a, in: layout, intent: .foreground) }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while !group.busy && ContinuousClock.now < deadline { await Task.yield() }
+        expect(group.busy, "确实在调整位置的过程中最小化")
+        a.state?.minimized = true
+        _ = await attaching.value
+        expect(a.state?.minimized == true && group.active == nil, "吸附过程中用户最小化，不能自动展开")
+    }
+
     var display: DockLayout {
         DockLayout(areas: [CGRect(x: 0, y: 20, width: 1440, height: 870)], compact: false)
     }

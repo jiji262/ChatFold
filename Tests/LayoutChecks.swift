@@ -25,6 +25,15 @@ extension Suite {
         expect(compact.pair(for: frame)?.rail.minX == 380, "收起时保持客户区位置")
         let dragged = compact.movingRail(to: CGPoint(x: 80, y: 62), client: frame)
         expect(dragged?.client.origin == CGPoint(x: 160, y: 62), "拖动侧栏带动窗口")
+        var moved = compact
+        moved.railOrigin = CGPoint(x: 105, y: 84)
+        let resumed = moved.placement(for: large, slot: frame)
+        expect(resumed?.client == CGRect(x: 185, y: 84, width: 870, height: 680),
+               "解除选中窗口后移动面板，下次沿用显示区大小和新面板原点")
+        var nearEdge = staggered
+        nearEdge.railOrigin = CGPoint(x: 1200, y: 80)
+        expect(nearEdge.placement(for: frame, slot: nil)?.client.maxX == desktop.maxX,
+               "面板靠近屏幕边界时不跳到另一台显示器")
         expect(layout.restore(frame) == frame, "正常退出精确还原")
         expect(compact.restore(large) == CGRect(x: 0, y: 25, width: 1230, height: 825), "断开外接屏后还原到可见区域")
         expect(DockLayout(areas: [], compact: false).pair(for: frame) == nil, "无屏幕时停止操控")

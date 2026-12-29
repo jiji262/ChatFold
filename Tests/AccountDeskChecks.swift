@@ -129,13 +129,18 @@ extension Suite {
         desk.action = { if case .login = $0 { requested += 1 } }
         desk.open(desk.rows[0])
         expect(requested == 0, "先核对没认出来的 QQ，不急着再开登录窗口")
+        let window = FixtureWindow(stranger, firstState)
+        _ = try? await desk.group.select(window, in: display, intent: .background)
+        desk.reflectGroup()
+        desk.open(desk.rows[0])
+        expect(requested == 0, "后台吸附未识别的 QQ 不等于用户已核对")
         let launcher = AccountLauncher(desk)
         var notices: [RemovalNotice] = []
         launcher.confirmDeletion = { _, notice in notices.append(notice); return false }
         launcher.perform(.delete(desk.rows[0].id))
         await launcher.pending?.value
         expect(notices.first?.maybeOnline == true, "删除待识别的账号时，说明在线的那个 QQ 不会退出")
-        _ = try? await desk.group.select(FixtureWindow(stranger, firstState), in: display)
+        _ = try? await desk.group.select(window, in: display)
         desk.reflectGroup()
         desk.open(desk.rows[0])
         expect(requested == 1, "已经带到前面仍认不出来时，允许重新登录")

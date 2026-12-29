@@ -171,9 +171,9 @@ extension WindowChecks {
         let monitor = WorkspaceMonitor(desk) { [a.owner, b.owner] }
         let previous = NSApp.windows
         let host = PanelHost(desk: desk, monitor: monitor)
-        guard let panel = NSApp.windows.compactMap({ $0 as? RailPanel }).first(where: { !previous.contains($0) }) else {
-            throw CheckError.failed("找不到侧栏")
-        }
+        try disableAutomaticDocking(desk, host)
+        let panels = NSApp.windows.compactMap { $0 as? RailPanel }
+        guard let panel = panels.first(where: { !previous.contains($0) }) else { throw CheckError.failed("找不到侧栏") }
         excludeFromInput(panel)
         defer {
             host.hide(); monitor.stop()
@@ -183,7 +183,7 @@ extension WindowChecks {
         }
         monitor.start()
         host.show()
-        try await eventually("发现后等待点选，空闲时不轮询拖动") {
+        try await eventually("关闭自动吸附后等待点选，空闲时不轮询拖动") {
             desk.choices.count == 2 && desk.attached.isEmpty && !monitor.isTracking
                 && a.state == initialA && b.state == initialB
         }

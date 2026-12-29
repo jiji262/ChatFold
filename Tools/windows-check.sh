@@ -16,5 +16,6 @@ PLIST
 flags=(-parse-as-library -swift-version 5 -target "$(uname -m)-apple-macos14.0")
 xcrun swiftc "${flags[@]}" Tools/WindowFixture.swift -o "$fixture/MacOS/Fixture"
 xcrun swiftc "${flags[@]}" Sources/ChatFold/{Core,Windows,System,Interface}/*.swift \
-  Tools/WindowChecks.swift Tools/RailChecks.swift Tools/LogoutChecks.swift Tools/CheckLoop.swift -o "$build/WindowChecks"
+  Tools/WindowChecks.swift Tools/RailChecks.swift Tools/AutoDockChecks.swift \
+  Tools/LogoutChecks.swift Tools/CheckLoop.swift -o "$build/WindowChecks"
 "$build/WindowChecks" "$fixture/MacOS/Fixture"

@@ -170,7 +170,7 @@ enum WindowFixture {
         let win = NSWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
         win.isRestorable = false
         win.isReleasedWhenClosed = false
-        win.title = "ChatFold \(name)"
+        win.title = ["auto": "QQ", "reopen-auto": "微信", "A": "QQ", "B": "QQ"][name] ?? "ChatFold \(name)"
         win.alphaValue = 0
         win.ignoresMouseEvents = true
         let title = name.hasPrefix("reopen-count-") ? String(name.dropFirst("reopen-count-".count)) : "测"

@@ -83,7 +83,7 @@ extension Desk {
         case .unidentified:
             // 先把没认出来的客户端带到前面核对。已经带来过仍认不出，才另开登录窗口。
             guard trusted, let stranger = strangers(for: row).first(where: {
-                !attached.contains($0) && failedSelection?.instance != $0
+                !group.manuallySelected($0) && failedSelection?.instance != $0
             }) else { return action(.login(row.id)) }
             select(stranger)
             inform("先打开这个\(row.instance.app.kind.name)，核对是不是「\(row.title)」")

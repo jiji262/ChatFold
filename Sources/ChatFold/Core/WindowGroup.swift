@@ -23,6 +23,8 @@ enum DockIssue: Error {
 
 @MainActor
 final class WindowGroup {
+    enum Intent { case manual, foreground, background }
+
     private(set) var active: Instance?
     var minimizePrevious = false
     var activationAllowed: () -> Bool = { true }
@@ -31,6 +33,7 @@ final class WindowGroup {
     private struct Lease {
         let window: ClientWindow
         let original: WindowState
+        var manuallySelected = false
     }
 
     private(set) var unconfirmed: Set<Instance> = []
@@ -40,8 +43,9 @@ final class WindowGroup {
     var members: Set<Instance> { Set(attached.keys) }
 
     func bound(_ owner: Instance) -> ClientWindow? { attached[owner]?.window }
+    func manuallySelected(_ owner: Instance) -> Bool { attached[owner]?.manuallySelected == true }
 
-    func select(_ candidate: ClientWindow, in layout: DockLayout) async throws -> Pair {
+    func select(_ candidate: ClientWindow, in layout: DockLayout, intent: Intent = .manual) async throws -> Pair {
         guard !busy else { throw DockIssue.busy }
         let id = candidate.owner
         let target = try resolve(candidate)
@@ -49,15 +53,39 @@ final class WindowGroup {
         defer { busy = false }
         guard let before = target.state else { throw DockIssue.unavailable }
         guard !before.fullScreen else { throw DockIssue.fullscreen }
-        guard let pair = layout.pair(for: slot ?? before.frame) else { throw DockIssue.noRoom }
+        guard intent == .manual || !before.minimized else { throw DockIssue.unavailable }
+        guard let pair = layout.placement(for: before.frame, slot: slot) else { throw DockIssue.noRoom }
+        let placement = WindowPlacement(target: pair.client, layout: layout)
+        let attempt = Lease(window: target, original: before)
+        let actual = try await position(attempt, placement: placement, intent: intent)
+        unconfirmed.remove(id)
+        // 等待期间可能已改选或退出。保留几何快照供还原，不再修改焦点和选中状态。
+        guard activationAllowed() else { throw CancellationError() }
+        if intent == .manual { attached[id]?.manuallySelected = true }
+        if intent == .background && active != nil { return pair }
+        if minimizePrevious, let active, active != id { await minimizePreviousIfSafe(active) }
+        active = id
+        return remember(actual, in: layout)
+    }
+
+    private func position(_ attempt: Lease, placement: WindowPlacement, intent: Intent) async throws -> CGRect {
+        let target = attempt.window
+        let id = target.owner
+        let before = attempt.original
         let isNew = attached[id] == nil
-        if isNew { attached[id] = Lease(window: target, original: before) }
-        let actual: CGRect
+        if isNew { attached[id] = attempt }
         do {
-            let placement = WindowPlacement(target: pair.client, layout: layout)
-            actual = try await place(target, before: before, placement: placement)
+            if intent == .manual {
+                return try await place(target, before: before, placement: placement)
+            }
+            return try await placeSilently(target, before: before, placement: placement)
         } catch {
-            let reverted = await restore(target, to: before, in: layout)
+            if intent != .manual && target.state?.minimized == true {
+                // 吸附途中用户按下了 ⌘M，保留还原信息，不擅自展开窗口。
+                unconfirmed.insert(id)
+                throw CancellationError()
+            }
+            let reverted = await restore(target, to: before, in: placement.layout)
             if (error as? DockIssue) == .rejected || !reverted {
                 unconfirmed.insert(id)
             } else if isNew {
@@ -65,12 +93,14 @@ final class WindowGroup {
             }
             throw error
         }
-        unconfirmed.remove(id)
-        // 等待期间可能已改选或退出。保留几何快照供还原，不再修改焦点和选中状态。
-        guard activationAllowed() else { throw CancellationError() }
-        if minimizePrevious, let active, active != id { await minimizePreviousIfSafe(active) }
-        active = id
-        return remember(actual, in: layout)
+    }
+
+    // 系统已完成前台切换，自动吸附只调整几何位置，不能把焦点从其他应用抢回来。
+    private func placeSilently(_ window: ClientWindow, before: WindowState,
+                               placement: WindowPlacement) async throws -> CGRect {
+        if before.frame == placement.target { return before.frame }
+        guard await placement.apply(to: window), let frame = window.state?.frame else { throw DockIssue.rejected }
+        return frame
     }
 
     private func resolve(_ candidate: ClientWindow) throws -> ClientWindow {

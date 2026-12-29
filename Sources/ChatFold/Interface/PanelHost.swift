@@ -31,6 +31,7 @@ final class PanelHost {
         panel.userMoved = { [weak self] position, end in self?.moved(position, end: end) }
         panel.userClosed = { [weak self] in self?.close() }
         desk.layoutChanged = { [weak self] rect in self?.layout(rect) }
+        desk.automatic.railOrigin = { [weak panel] in panel?.frame.flipped(at: DockLayout.screenTop).origin }
         monitor.bringRailForward = { [weak panel] in panel?.orderFrontRegardless() }
         layout(nil)
     }
@@ -58,7 +59,8 @@ final class PanelHost {
 
     func close() {
         guard visible else { return }
-        hide()
+        monitor.panelClosed()
+        panel.orderOut(nil)
         desk.closeAttachedWindows()
     }
 

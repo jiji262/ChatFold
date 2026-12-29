@@ -34,6 +34,7 @@ final class Desk: ObservableObject {
     @Published var pendingSelection: (instance: Instance, specific: WindowChoice?)?
 
     let group = WindowGroup()
+    let automatic = AutomaticDocking()
     let watcher = WindowWatcher()
     let accounts = AccountMonitor()
     private let storage: PreferencesFile
@@ -50,7 +51,6 @@ final class Desk: ObservableObject {
     var canContinue: Bool { pendingSelection == nil && !quitting && trusted }
     var compact: Bool { preferences.compact && !needsWelcome }
     var live: Set<Instance> { Set(running) }
-    var layout: DockLayout { DockLayout.desktop(compact: compact) }
 
     init(storage: PreferencesFile = .standard, trusted: Bool = AXIsProcessTrusted()) {
         self.trusted = trusted
@@ -62,7 +62,10 @@ final class Desk: ObservableObject {
         }
         recheckAll()
         group.minimizePrevious = preferences.minimizePrevious
-        group.activationAllowed = { [weak self] in self?.canContinue == true && self?.closing == false }
+        group.activationAllowed = { [weak self] in
+            guard let self else { return false }
+            return self.canContinue && !self.closing && self.automatic.canFinish()
+        }
         if writeError { inform("旧设置无法读取，已暂停保存") }
     }
 

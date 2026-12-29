@@ -33,6 +33,7 @@ final class Suite {
         persistence()
         layout()
         await switching()
+        await automaticPlacement()
         await fallback()
         await follow()
         await responsiveSwitching()

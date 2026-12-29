@@ -173,7 +173,7 @@ final class Commands: NSObject {
             menu.section("使用已存标识", archive)
         }
         menu.addItem(.separator())
-        menu.item("仅唤起客户端") { [desk] in desk.activate(client) }
+        menu.item("仅唤起客户端") { [desk] in desk.activateOnly(client) }
         if let choices = desk.choices[client], choices.count > 1 || desk.preferredWindow(client) == nil {
             let windows = NSMenu()
             for target in choices where target.canDock {
@@ -199,6 +199,10 @@ final class Commands: NSObject {
         menu.item("侧栏置顶", checked: desk.preferences.sidebarPinned) { [desk, panel, editor] in
             panel.togglePinning()
             editor.setPinned(desk.preferences.sidebarPinned)
+        }
+        menu.item("自动吸附聊天窗口", checked: desk.preferences.automaticallyDocks) { [desk] in
+            desk.change { $0.autoDock = !$0.automaticallyDocks }
+            desk.refresh()
         }
         menu.item("切换时最小化上一个窗口", checked: desk.preferences.minimizePrevious) { [desk] in
             desk.change { $0.minimizePrevious.toggle() }
